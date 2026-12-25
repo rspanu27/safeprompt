@@ -37,6 +37,53 @@ describe('privateKeyDetector', () => {
     expect(finding?.evidence).toContain('PEM header with no matching END marker');
   });
 
+  it('covers the body of a key cut off before its END line', () => {
+    const key = '-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAx4fmHy6Yw1kQ\nRtZvNhKuEi';
+    const text = `${key}\n\nthat is the key I use`;
+    const [finding] = detect(text);
+
+    expect(text.slice(finding?.span.start, finding?.span.end)).toBe(key);
+  });
+
+  it('covers a cut-off key written as one line with escaped line breaks', () => {
+    const text = String.raw`key: "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B\nAQEFAASCBKcw"`;
+    const [finding] = detect(text);
+
+    expect(text.slice(finding?.span.start, finding?.span.end)).toContain('AQEFAASCBKcw');
+  });
+
+  it('covers an indented key and one with encryption headers', () => {
+    const indented =
+      '  -----BEGIN RSA PRIVATE KEY-----\n    MIIEowIBAAKCAQEAx4fmHy6Yw1kQ\n    RtZvNhKu';
+    const encrypted = [
+      '-----BEGIN RSA PRIVATE KEY-----',
+      'Proc-Type: 4,ENCRYPTED',
+      'DEK-Info: AES-128-CBC,7B2C41D0E5',
+      '',
+      'MIIEowIBAAKCAQEAx4fmHy6Yw1kQ',
+    ].join('\n');
+
+    for (const text of [indented, encrypted]) {
+      const [finding] = detect(text);
+      expect(finding?.span.end).toBe(text.length);
+    }
+  });
+
+  it('covers a key whose first lines were cut off', () => {
+    const body = 'RtZvNhKuEiMoPqLsXyBcDfGhJkLm\nQ0nFvKPRlpVvFQ2m==\n-----END RSA PRIVATE KEY-----';
+    const text = `here is the rest of it:\n${body}\nthanks`;
+    const [finding] = detect(text);
+
+    expect(text.slice(finding?.span.start, finding?.span.end)).toBe(body);
+  });
+
+  it('does not join a cut-off key to a later complete one', () => {
+    const text = `-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n\nand the new one:\n${RSA_BLOCK}`;
+    const spans = detect(text).map((f) => text.slice(f.span.start, f.span.end));
+
+    expect(spans).toEqual(['-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA', RSA_BLOCK]);
+  });
+
   it('does not match a public key block', () => {
     expect(detect('-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----')).toHaveLength(0);
   });

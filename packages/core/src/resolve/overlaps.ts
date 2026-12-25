@@ -11,23 +11,24 @@ function byPriority(a: Finding, b: Finding): number {
   );
 }
 
-interface Accepted {
-  readonly finding: Finding;
-  /** When it was accepted. The earliest-accepted winner absorbs a clash. */
-  readonly order: number;
-  readonly absorbed: string[];
-}
+/** Turn a run of findings that overlap each other into one finding covering all of them. */
+function merge(cluster: readonly Finding[], end: number): Finding {
+  const [winner] = [...cluster].sort(byPriority);
+  const [first] = cluster;
+  if (winner === undefined || first === undefined) throw new Error('empty cluster');
+  if (cluster.length === 1) return winner;
 
-/** Index of the first accepted span starting at or after `start`. */
-function lowerBound(accepted: readonly Accepted[], start: number): number {
-  let low = 0;
-  let high = accepted.length;
-  while (low < high) {
-    const mid = (low + high) >>> 1;
-    if ((accepted[mid]?.finding.span.start ?? Infinity) < start) low = mid + 1;
-    else high = mid;
-  }
-  return low;
+  const others = new Set(cluster.map((f) => f.label));
+  others.delete(winner.label);
+
+  return {
+    ...winner,
+    span: { start: first.span.start, end },
+    evidence:
+      others.size === 0
+        ? winner.evidence
+        : [...winner.evidence, `Also matched as: ${[...others].sort().join(', ')}`],
+  };
 }
 
 /**
@@ -36,49 +37,31 @@ function lowerBound(accepted: readonly Accepted[], start: number): number {
  * A single `postgres://user:pw@host/db` is matched by the database URL,
  * password and hostname detectors at the same time. Redacting all three would
  * mangle the output, and listing all three would make one leak look like
- * three. The finding that wins records which other detectors matched, so the
- * UI can still mention the password.
+ * three. The most serious finding wins and records which other detectors
+ * matched, so the UI can still mention the password.
  *
- * Accepted spans are kept sorted and never overlap, so a candidate can only
- * clash with its neighbours, which are found with a binary search. The first
- * version compared each candidate with every accepted finding, which was
- * quadratic on large pastes.
+ * The result covers everything any of them matched. Keeping only the winner's
+ * own span would leave the rest of a longer match in the text: in
+ * `API_SECRET="sk_live_…:rest"` the Stripe key wins, and `:rest` is a secret
+ * too.
  */
 export function resolveOverlaps(findings: readonly Finding[]): readonly Finding[] {
-  const candidates = [...findings].sort(byPriority);
-  const accepted: Accepted[] = [];
-  let accepts = 0;
+  const ordered = [...findings].sort((a, b) => a.span.start - b.span.start);
+  const resolved: Finding[] = [];
 
-  for (const candidate of candidates) {
-    const { start, end } = candidate.span;
-    const index = lowerBound(accepted, start);
+  let cluster: Finding[] = [];
+  let clusterEnd = 0;
 
-    // The span before can reach into the candidate; any after it can start
-    // inside the candidate. Nothing further away can touch it.
-    let owner: Accepted | undefined;
-    const before = accepted[index - 1];
-    if (before !== undefined && before.finding.span.end > start) owner = before;
-
-    for (let i = index; i < accepted.length; i += 1) {
-      const after = accepted[i];
-      if (after === undefined || after.finding.span.start >= end) break;
-      if (owner === undefined || after.order < owner.order) owner = after;
+  for (const finding of ordered) {
+    if (cluster.length > 0 && finding.span.start >= clusterEnd) {
+      resolved.push(merge(cluster, clusterEnd));
+      cluster = [];
+      clusterEnd = 0;
     }
-
-    if (owner === undefined) {
-      accepted.splice(index, 0, { finding: candidate, order: accepts, absorbed: [] });
-      accepts += 1;
-    } else if (!owner.absorbed.includes(candidate.detectorId)) {
-      owner.absorbed.push(candidate.detectorId);
-    }
+    cluster.push(finding);
+    clusterEnd = Math.max(clusterEnd, finding.span.end);
   }
 
-  return accepted.map(({ finding, absorbed }) =>
-    absorbed.length === 0
-      ? finding
-      : {
-          ...finding,
-          evidence: [...finding.evidence, `Also matched by: ${absorbed.sort().join(', ')}`],
-        },
-  );
+  if (cluster.length > 0) resolved.push(merge(cluster, clusterEnd));
+  return resolved;
 }

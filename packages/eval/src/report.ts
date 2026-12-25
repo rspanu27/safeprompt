@@ -1,4 +1,5 @@
 import type { ClassificationResult } from './classification';
+import type { Leak } from './leaks';
 import type { Evaluation, Metrics } from './metrics';
 
 const pct = (value: number): string => `${(value * 100).toFixed(1)}%`;
@@ -10,6 +11,7 @@ function row(name: string, m: Metrics): string {
 export function renderMarkdown(
   evaluation: Evaluation,
   classification: ClassificationResult,
+  leaks: readonly Leak[],
 ): string {
   const lines: string[] = [
     '# Detector evaluation',
@@ -51,6 +53,21 @@ export function renderMarkdown(
   }
 
   lines.push(
+    '## Left after redaction',
+    '',
+    'A detector scores a hit when its finding overlaps the value, even if it covers',
+    'only part of it. This section runs the full scanner instead, and lists every',
+    'expected value that is not completely covered in the redacted text.',
+    '',
+    leaks.length === 0 ? 'Nothing was left.' : 'These values are still readable:',
+    '',
+  );
+  if (leaks.length > 0) {
+    for (const leak of leaks) lines.push(`- \`${leak.sampleId}\`: \`${leak.value}\``);
+    lines.push('');
+  }
+
+  lines.push(
     '## Context classification',
     '',
     `Accuracy: **${pct(classification.accuracy)}** (${classification.correct}/${classification.total}).`,
@@ -60,10 +77,10 @@ export function renderMarkdown(
     'example, an email address in a production log probably belongs to a real',
     'customer. Context never lowers a severity.',
     '',
-    'This accuracy figure is weaker evidence than the detector numbers above. The',
-    'same person wrote the classifier and labelled the samples, and there are',
-    'fewer than fifty of them, so it mostly shows that the two agree. It is mainly',
-    'useful in CI, where it catches changes that break classification.',
+    'The samples were written and labelled by the same person who wrote the',
+    'detectors and the classifier, so every number on this page is weaker evidence',
+    'than a test on text collected from elsewhere. They are mainly useful in CI,',
+    'where they catch changes that make the scanner worse.',
     '',
   );
 
@@ -81,6 +98,7 @@ export function renderMarkdown(
 export function renderConsole(
   evaluation: Evaluation,
   classification: ClassificationResult,
+  leaks: readonly Leak[],
 ): string {
   const width = Math.max(...evaluation.detectors.map((d) => d.detectorId.length), 8);
   const lines = [
@@ -99,6 +117,7 @@ export function renderConsole(
     `  ${'overall'.padEnd(width)}  P ${pct(evaluation.overall.precision).padStart(6)}  R ${pct(evaluation.overall.recall).padStart(6)}  F1 ${evaluation.overall.f1.toFixed(3)}`,
     '',
     `  context classification: ${pct(classification.accuracy)} (${classification.correct}/${classification.total})`,
+    `  values left after redaction: ${leaks.length}`,
   );
 
   return lines.join('\n');

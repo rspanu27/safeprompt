@@ -18,12 +18,24 @@ function privateRange(octets: readonly number[]): string | null {
   return null;
 }
 
+/** Unique local (fc00::/7) and link-local (fe80::/10) addresses. */
+const PRIVATE_V6 =
+  /(?<![\w:.])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::[0-9a-f]{0,4}){2,7}(?![\w:])/gi;
+
+/** Eight groups, or fewer with exactly one `::` standing in for the rest. */
+function isIpv6(value: string): boolean {
+  const compressed = value.split('::').length - 1;
+  const groups = value.split(':').filter((g) => g.length > 0).length;
+  if (value.includes(':::') || compressed > 1) return false;
+  return compressed === 1 ? groups > 1 && groups < 8 : groups === 8 && !value.endsWith(':');
+}
+
 export const privateIpDetector: Detector = {
   id: 'private-ip',
   name: 'Private IP address',
   category: 'infrastructure',
   severity: 'medium',
-  description: 'Private, loopback and link-local IPv4 addresses.',
+  description: 'Private and link-local IPv4 and IPv6 addresses.',
 
   detect({ text }) {
     const findings: Finding[] = [];
@@ -48,6 +60,24 @@ export const privateIpDetector: Detector = {
         span: { start, end: start + value.length },
         label: 'Private IP address',
         evidence: [`Falls inside ${range}`],
+        redaction: { placeholder: 'IP' },
+      });
+    }
+
+    for (const match of text.matchAll(PRIVATE_V6)) {
+      const value = match[0];
+      if (!isIpv6(value)) continue;
+
+      findings.push({
+        detectorId: 'private-ip',
+        category: 'infrastructure',
+        severity: 'medium',
+        confidence: 0.85,
+        span: { start: match.index, end: match.index + value.length },
+        label: 'Private IP address',
+        evidence: [
+          /^fe/i.test(value) ? 'Falls inside fe80::/10 link-local' : 'Falls inside fc00::/7',
+        ],
         redaction: { placeholder: 'IP' },
       });
     }

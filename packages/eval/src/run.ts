@@ -4,6 +4,7 @@ import { DETECTORS } from '@safeprompt/core';
 import { baselineFrom, regressions, type Baseline } from './baseline';
 import { classifyCorpus } from './classification';
 import { CORPUS, EXPECTED_CONTEXTS } from './corpus';
+import { findLeaks } from './leaks';
 import { evaluate } from './metrics';
 import { renderConsole, renderMarkdown } from './report';
 
@@ -16,8 +17,10 @@ function main(): number {
   const evaluation = evaluate(DETECTORS, CORPUS);
   const classification = classifyCorpus(CORPUS, EXPECTED_CONTEXTS);
 
-  writeFileSync(REPORT_PATH, `${renderMarkdown(evaluation, classification)}\n`, 'utf8');
-  console.log(renderConsole(evaluation, classification));
+  const leaks = findLeaks(CORPUS);
+
+  writeFileSync(REPORT_PATH, `${renderMarkdown(evaluation, classification, leaks)}\n`, 'utf8');
+  console.log(renderConsole(evaluation, classification, leaks));
   console.log(`\nwrote ${REPORT_PATH}`);
 
   // An unlabelled sample is silently excluded from accuracy, which would let
@@ -29,14 +32,14 @@ function main(): number {
   }
 
   if (update) {
-    const baseline = baselineFrom(evaluation, classification);
+    const baseline = baselineFrom(evaluation, classification, leaks);
     writeFileSync(BASELINE_PATH, `${JSON.stringify(baseline, null, 2)}\n`, 'utf8');
     console.log(`wrote ${BASELINE_PATH}`);
     return 0;
   }
 
   const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8')) as Baseline;
-  const failures = regressions(evaluation, classification, baseline);
+  const failures = regressions(evaluation, classification, leaks, baseline);
 
   if (failures.length > 0) {
     console.error('\nEvaluation regressed:');

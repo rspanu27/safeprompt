@@ -1,4 +1,5 @@
 import type { ClassificationResult } from './classification';
+import type { Leak } from './leaks';
 import type { Evaluation } from './metrics';
 
 export interface Baseline {
@@ -7,6 +8,8 @@ export interface Baseline {
     Record<string, { readonly precision: number; readonly recall: number }>
   >;
   readonly classificationAccuracy: number;
+  /** Expected values still readable after redaction. */
+  readonly leaks: number;
 }
 
 /** Room for rounding and for a corpus entry that shifts a ratio slightly. */
@@ -17,6 +20,7 @@ const floor = (value: number): number => Math.max(0, Math.round((value - TOLERAN
 export function baselineFrom(
   evaluation: Evaluation,
   classification: ClassificationResult,
+  leaks: readonly Leak[],
 ): Baseline {
   const detectors: Record<string, { precision: number; recall: number }> = {};
 
@@ -31,6 +35,7 @@ export function baselineFrom(
     },
     detectors,
     classificationAccuracy: floor(classification.accuracy),
+    leaks: leaks.length,
   };
 }
 
@@ -38,6 +43,7 @@ export function baselineFrom(
 export function regressions(
   evaluation: Evaluation,
   classification: ClassificationResult,
+  leaks: readonly Leak[],
   baseline: Baseline,
 ): string[] {
   const failures: string[] = [];
@@ -62,6 +68,10 @@ export function regressions(
   }
 
   compare('context', classification.accuracy, baseline.classificationAccuracy, 'accuracy');
+
+  if (leaks.length > baseline.leaks) {
+    failures.push(`${leaks.length} values left in redacted text (baseline ${baseline.leaks})`);
+  }
 
   return failures;
 }

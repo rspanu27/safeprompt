@@ -29,7 +29,7 @@ export function scanText(input: string, options: ScanOptions = {}): ScanResult {
   const findings = applyContext(resolveOverlaps(matches), context);
 
   const risk = assessRisk(findings);
-  const { text, placeholders } = redact(input, findings);
+  const { text, placeholders } = redact(input, findings, options);
 
   return { context, findings, risk, redacted: text, placeholders };
 }

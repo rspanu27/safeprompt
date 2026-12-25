@@ -58,7 +58,19 @@ describe('resolveOverlaps', () => {
       finding('internal-host', 25, 35, 'medium'),
     ]);
 
-    expect(survivor?.evidence).toContain('Also matched by: internal-host, password');
+    expect(survivor?.evidence).toContain(
+      'Also matched as: internal-host finding, password finding',
+    );
+  });
+
+  it('covers the part of a longer match that the winner leaves out', () => {
+    const [survivor] = resolveOverlaps([
+      finding('assignment', 0, 40, 'high'),
+      finding('stripe', 0, 25, 'critical'),
+    ]);
+
+    expect(survivor?.detectorId).toBe('stripe');
+    expect(survivor?.span).toEqual({ start: 0, end: 40 });
   });
 
   it('leaves evidence alone when nothing was absorbed', () => {

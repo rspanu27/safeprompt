@@ -93,4 +93,11 @@ export interface ScanOptions {
   readonly categories?: readonly Category[];
   /** Values the user has marked as fine. `*` matches any run of characters. */
   readonly allowlist?: readonly string[];
+  /**
+   * Tokens from earlier scans and what they stand for. Values seen before get
+   * the same token again, so `[EMAIL_1]` keeps one meaning in a conversation.
+   */
+  readonly known?: ReadonlyMap<string, string>;
+  /** Tokens already in use that must not be handed out. Only called if one is needed. */
+  readonly reserved?: () => Iterable<string>;
 }

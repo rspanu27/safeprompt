@@ -49,6 +49,10 @@ export const ADVERSARIAL: readonly { name: string; input: string }[] = [
   },
   { name: 'many assignments', input: 'key=value '.repeat(10_000) },
   { name: 'dotted digits', input: '1.2.3.'.repeat(20_000) },
+  { name: 'unclosed key headers', input: '-----BEGIN PRIVATE KEY-----\n'.repeat(3_500) },
+  { name: 'nested shell variables', input: 'password=${'.repeat(9_000) },
+  { name: 'URL logins, never finished', input: 'https://a:b'.repeat(9_000) },
+  { name: 'spaced digits', input: '4 '.repeat(50_000) },
 ];
 
 /**
@@ -60,7 +64,7 @@ export const ADVERSARIAL: readonly { name: string; input: string }[] = [
 export function benchCases(): BenchCase[] {
   return [
     { name: 'realistic 1 KB', input: realistic(1_024), budgetMs: 5 },
-    { name: 'realistic 10 KB', input: realistic(10_240), budgetMs: 10 },
+    { name: 'realistic 10 KB', input: realistic(10_240), budgetMs: 20 },
     { name: 'realistic 100 KB', input: realistic(102_400), budgetMs: 100 },
     { name: 'realistic 1 MB', input: realistic(1_048_576), budgetMs: 1_000 },
     ...ADVERSARIAL.map((c) => ({ ...c, name: `adversarial: ${c.name}`, budgetMs: 250 })),

@@ -101,6 +101,36 @@ describe('redact', () => {
     expect(result.text).toBe('[EMAIL_1][IP_1]');
   });
 
+  it('reuses tokens from an earlier paste and never gives one a second meaning', () => {
+    const known = new Map([['[EMAIL_1]', 'a@b.co']]);
+    const text = 'c@d.io then a@b.co';
+    const result = redact(text, [at(text, 'c@d.io'), at(text, 'a@b.co')], { known });
+
+    expect(result.text).toBe('[EMAIL_2] then [EMAIL_1]');
+    expect([...result.placeholders]).toEqual([
+      ['[EMAIL_2]', 'c@d.io'],
+      ['[EMAIL_1]', 'a@b.co'],
+    ]);
+  });
+
+  it('skips reserved tokens, and asks for them only when it needs one', () => {
+    const text = 'a@b.co';
+    let calls = 0;
+    const reserved = () => {
+      calls += 1;
+      return ['[EMAIL_1]', '[EMAIL_2]'];
+    };
+
+    expect(redact(text, [], { reserved }).text).toBe(text);
+    expect(calls).toBe(0);
+    expect(redact(text, [at(text, 'a@b.co')], { reserved }).text).toBe('[EMAIL_3]');
+  });
+
+  it('skips a token the text already contains', () => {
+    const text = '[EMAIL_1] was a@b.co';
+    expect(redact(text, [at(text, 'a@b.co')]).text).toBe('[EMAIL_1] was [EMAIL_2]');
+  });
+
   it('redacts a span at the very start and end of the input', () => {
     const text = 'a@b.co';
     expect(redact(text, [at(text, 'a@b.co')]).text).toBe('[EMAIL_1]');

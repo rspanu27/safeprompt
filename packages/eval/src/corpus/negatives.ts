@@ -148,4 +148,84 @@ export const NEGATIVES: readonly Sample[] = [
     'neg-documentation-example-values',
     'Set token to notarealkey-sample-value and host to db.example.com.',
   ),
+  negative(
+    'neg-login-form-code',
+    'const form = z.object({\n  password: z.string().min(12),\n  confirmPassword: z.string(),\n});\nif (form.password === form.confirmPassword) submit(password);',
+    'Code about passwords, with none in it.',
+  ),
+  negative(
+    'neg-auth-service-code',
+    'async login(user: User, password: string) {\n  const hash = await bcrypt.hash(password, 12);\n  const accessToken = this.jwt.sign({ sub: user.id });\n  return { accessToken, refreshToken: user.refreshToken };\n}',
+  ),
+  negative(
+    'neg-typescript-types',
+    'interface Config {\n  apiKey: string;\n  clientSecret?: string;\n  tokenExpiry: number;\n}',
+  ),
+  negative(
+    'neg-python-kwargs',
+    'conn = connect(\n    user=settings.DB_USER,\n    password=settings.DB_PASSWORD,\n    api_key=os.environ["API_KEY"],\n)',
+  ),
+  negative(
+    'neg-github-actions-secrets',
+    'env:\n  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}\n  API_KEY: ${{ secrets.API_KEY }}',
+  ),
+  negative(
+    'neg-docker-secret-files',
+    'POSTGRES_PASSWORD_FILE=/run/secrets/db_password\nsecretName: orders-db-credentials',
+  ),
+  negative(
+    'neg-auth-docs',
+    'Send the token in the header: `Authorization: Bearer <access_token>`. The token is base64-encoded and expires after 24h.',
+  ),
+  negative('neg-curl-docs', 'curl -u user:password https://api.example.com/v1/me'),
+  negative(
+    'neg-stripe-test-cards',
+    'Use 4242 4242 4242 4242 for success and 4000 0000 0000 0002 for a decline.',
+    'Published by Stripe for testing.',
+  ),
+  negative(
+    'neg-long-numbers',
+    'order 1767225600123456, tracking 3SYDJQ0042118, tweet 1767225600123456789, ean 8712345678906',
+  ),
+  negative(
+    'neg-fictional-phone',
+    'Call 555-0142 for details. Build 2026-03-02 11:04:19, offset +0200.',
+  ),
+  negative(
+    'neg-git-diff',
+    '@@ -12,3 +12,4 @@\n-  const retries = 3;\n+  const retries = 5;\n+20260302110419 add_orders_index',
+  ),
+  negative(
+    'neg-css-classes',
+    '<div class="sk-loading-indicator-wrapper sk-fading-circle-large"></div>',
+  ),
+  negative(
+    'neg-error-messages',
+    'password: must be at least 12 characters\nError: invalid api_key: expected string, received undefined',
+  ),
+  negative(
+    'neg-scoped-package-urls',
+    'https://unpkg.com/@scope/package@1.2.3/dist/index.js and https://cdn.jsdelivr.net:443/npm/react@19',
+  ),
+  negative(
+    'neg-sentry-dsn',
+    'Sentry.init({ dsn: "https://3f9a1c7e5b2d4860a1b2c3d4e5f60718@o12345.ingest.sentry.io/678" });',
+    'The key in a DSN is public.',
+  ),
+  negative(
+    'neg-shell-variables',
+    'docker run -e DB_PASSWORD=$DB_PASSWORD -e API_KEY="${API_KEY}" app --password "$PW"',
+  ),
+  negative(
+    'neg-tokenizer-code',
+    'const token = tokens[index];\nif (token.type === "identifier") nextToken = lexer.advance();\nmax_tokens: 4096',
+  ),
+  negative(
+    'neg-keyboard-and-keys',
+    'key: "Enter", primary_key: true, foreign_key: "orders_customer_id_fkey", sort_key=created_at',
+  ),
+  negative(
+    'neg-integrity-and-etag',
+    'ETag: "33a64df551425fcc55e4d42a148795d9f25f89d4"\nx-request-id: 7b3f9c2e1d4a4860',
+  ),
 ];

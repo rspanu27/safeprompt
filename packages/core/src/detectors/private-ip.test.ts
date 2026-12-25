@@ -44,4 +44,17 @@ describe('privateIpDetector', () => {
   it('ignores version numbers outside private ranges', () => {
     expect(detect('upgraded from 4.18.2.1 to 5.0.0.2')).toHaveLength(0);
   });
+
+  it('flags private IPv6 addresses and leaves other colon-separated text alone', () => {
+    const values = (text: string) =>
+      privateIpDetector
+        .detect({ text, context: 'plain-text' })
+        .map((f) => text.slice(f.span.start, f.span.end));
+
+    expect(values('from fd12:3456:789a:1::1 and fe80::1ff:fe23:4567:890a')).toEqual([
+      'fd12:3456:789a:1::1',
+      'fe80::1ff:fe23:4567:890a',
+    ]);
+    expect(values('2001:db8::1, fc:aa:bb:cc:dd:ee, fd12:3456, fd12:::1')).toEqual([]);
+  });
 });
