@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.1.0 (2026-12-25)
+
+### Fixed
+
+- "Paste redacted" could leave part of a secret in the text. It happened with a
+  private key cut off before its last line, a database password given as a URL
+  parameter or containing a `/`, and a value only part of which was a known key.
+- Passwords containing something like `12345678`, `fake` or `sample` were taken
+  for examples and skipped.
+- If the warning can't be shown, the redacted text is pasted. Before, the paste
+  was lost.
+- Placeholders keep their meaning over several pastes in one chat. Before,
+  `[EMAIL_1]` could stand for a different address each time.
+
+### Added
+
+- Put real values back: when you copy a reply that contains placeholders,
+  SafePrompt offers to copy it with the values it replaced. They are kept in
+  memory until the page is closed or reloaded.
+- Choose what to redact. Each value in the warning has a checkbox, and
+  addresses, hostnames, emails and phone numbers can be allowed for good.
+- Text files are checked when you attach them, and so is text you drag in.
+- Links whose address contains a secret are caught, even though the pasted text
+  doesn't show the address.
+- Pastes into a message box SafePrompt doesn't recognise are now checked too.
+- Copilot, Perplexity and DeepSeek can be switched on in the settings. Chrome
+  asks for access to each one when you do.
+- After an update with something new in it, a notice on the chat page says what
+  changed. It stays until you dismiss it, and small fixes don't show one.
+- New detectors: payment cards, bank account numbers, phone numbers, passwords
+  in URLs, and `Authorization` headers.
+- Keys from about 20 more providers, including Google, Anthropic, GitLab, npm, Azure
+  and Hugging Face, and passwords in XML, command lines, SQL and plain sentences.
+
+### Changed
+
+- The evaluation set grew from 49 to 101 samples and also checks what is left in
+  the redacted text.
+- The extension is tested in a real browser with the editors the sites use.
+
 ## 1.0.3 (2026-11-13)
 
 - The contact address shown in the extension is now rspanu.dev@gmail.com.
