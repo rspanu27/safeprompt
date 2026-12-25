@@ -46,7 +46,7 @@ describe('Popup', () => {
   it('says so when the page has no message box it recognises', async () => {
     const { container } = await open({ site: 'chatgpt', page: 'no-composer' });
 
-    expect(container.textContent).toContain("Can't find a message box on this page");
+    expect(container.textContent).toContain("Can't find the usual message box here");
     expect(container.textContent).not.toContain('Watching pastes');
   });
 
@@ -80,7 +80,7 @@ describe('Popup', () => {
   it('explains itself on an unsupported site', async () => {
     const { container } = await open({ site: null });
 
-    expect(container.textContent).toContain('Open ChatGPT, Claude or Gemini');
+    expect(container.textContent).toContain('Open an AI chat to use SafePrompt');
     expect(control(container, 'On ')).toBeUndefined();
   });
 

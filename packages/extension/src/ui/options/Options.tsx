@@ -1,7 +1,8 @@
 import { allowlistPatternProblem, type Severity } from '@safeprompt/core';
 import { useEffect, useState } from 'react';
 import { clearHistory } from '../../history/history';
-import { SITES } from '../../settings/schema';
+import type { SiteAccess } from '../../settings/site-access';
+import { SITES, isOptionalSite, type SiteId } from '../../settings/sites';
 import type { StorageArea } from '../../storage/area';
 import { useHistory, useSettings } from '../hooks';
 import {
@@ -19,6 +20,31 @@ import { Meter } from '../Meter';
 export interface OptionsProps {
   readonly settingsArea: StorageArea;
   readonly historyArea: StorageArea;
+  readonly access: SiteAccess;
+}
+
+/** The sites Chrome lets the extension run on. */
+function useAccess(access: SiteAccess): [ReadonlySet<SiteId>, (site: SiteId) => void] {
+  const [sites, setSites] = useState<ReadonlySet<SiteId>>(new Set());
+
+  useEffect(() => {
+    let live = true;
+    Promise.all(SITES.map(async (site) => ((await access.has(site)) ? [site] : []))).then(
+      (granted) => {
+        if (live) setSites(new Set(granted.flat()));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [access]);
+
+  const add = (site: SiteId): void => {
+    setSites((current) => new Set(current).add(site));
+  };
+
+  return [sites, add];
 }
 
 const lines = (text: string): string[] =>
@@ -30,9 +56,10 @@ const lines = (text: string): string[] =>
 const when = (at: number): string =>
   new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function Options({ settingsArea, historyArea }: OptionsProps) {
+export function Options({ settingsArea, historyArea, access }: OptionsProps) {
   const { settings, update } = useSettings(settingsArea);
   const history = useHistory(historyArea);
+  const [granted, addGranted] = useAccess(access);
   const [allowDraft, setAllowDraft] = useState<string | null>(null);
 
   // Fill the text box once settings load, then leave it alone while the user
@@ -40,6 +67,27 @@ export function Options({ settingsArea, historyArea }: OptionsProps) {
   useEffect(() => {
     if (settings !== null && allowDraft === null) setAllowDraft(settings.allowlist.join('\n'));
   }, [settings, allowDraft]);
+
+  // Asking has to happen in the click itself, or Chrome won't show its prompt.
+  const switchSite = (site: SiteId, on: boolean): void => {
+    const save = (): void => {
+      if (settings !== null) update({ sites: { ...settings.sites, [site]: on } });
+    };
+
+    if (!on || granted.has(site)) {
+      save();
+      return;
+    }
+
+    access.request(site).then(
+      (allowed) => {
+        if (!allowed) return;
+        addGranted(site);
+        save();
+      },
+      () => undefined,
+    );
+  };
 
   if (settings === null || allowDraft === null) {
     return <main className="options" aria-busy="true" />;
@@ -71,6 +119,43 @@ export function Options({ settingsArea, historyArea }: OptionsProps) {
             checked={settings.enabled}
             onChange={(e) => {
               update({ enabled: e.target.checked });
+            }}
+          />
+        </label>
+
+        <label className="row">
+          <span>
+            Check text files you attach
+            <small className="muted">
+              Config files, logs, code and similar, up to 1 MB. Not images, PDFs or Word files.
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={settings.files}
+            disabled={!settings.enabled}
+            onChange={(e) => {
+              update({ files: e.target.checked });
+            }}
+          />
+        </label>
+
+        <label className="row">
+          <span>
+            Offer to put real values back
+            <small className="muted">
+              When you copy a reply that contains placeholders. The values are kept in memory until
+              you close or reload the chat.
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            checked={settings.restore}
+            disabled={!settings.enabled}
+            onChange={(e) => {
+              update({ restore: e.target.checked });
             }}
           />
         </label>
@@ -116,13 +201,18 @@ export function Options({ settingsArea, historyArea }: OptionsProps) {
         <h2>Sites</h2>
         {SITES.map((site) => (
           <label className="row" key={site}>
-            <span>{SITE_NAMES[site]}</span>
+            <span>
+              {SITE_NAMES[site]}
+              {isOptionalSite(site) && !granted.has(site) && (
+                <small className="muted">Chrome will ask you to allow it.</small>
+              )}
+            </span>
             <input
               type="checkbox"
               role="switch"
-              checked={settings.sites[site]}
+              checked={settings.sites[site] && granted.has(site)}
               onChange={(e) => {
-                update({ sites: { ...settings.sites, [site]: e.target.checked } });
+                switchSite(site, e.target.checked);
               }}
             />
           </label>

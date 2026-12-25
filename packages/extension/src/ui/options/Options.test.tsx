@@ -1,6 +1,8 @@
 import { scanText } from '@safeprompt/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { historyEntry } from '../../history/history';
+import type { SiteAccess } from '../../settings/site-access';
+import { isOptionalSite, type SiteId } from '../../settings/sites';
 import { memoryArea, type StorageArea } from '../../storage/area';
 import { blur, choose, click, control, mount, settle, typeInto, type Mounted } from '../testing';
 import { Options } from './Options';
@@ -13,8 +15,20 @@ afterEach(() => {
   mounted = undefined;
 });
 
-async function open(history: StorageArea = memoryArea(), settings: StorageArea = memoryArea()) {
-  mounted = await mount(<Options settingsArea={settings} historyArea={history} />);
+/** Chrome's permissions, with only the default sites allowed to begin with. */
+function siteAccess(answer = true) {
+  return {
+    has: (site: SiteId) => Promise.resolve(!isOptionalSite(site)),
+    request: vi.fn(() => Promise.resolve(answer)),
+  } satisfies SiteAccess;
+}
+
+async function open(
+  history: StorageArea = memoryArea(),
+  settings: StorageArea = memoryArea(),
+  access: SiteAccess = siteAccess(),
+) {
+  mounted = await mount(<Options settingsArea={settings} historyArea={history} access={access} />);
   return { container: mounted.container, settings, history };
 }
 
@@ -33,7 +47,7 @@ describe('Options', () => {
   it('turns a category off', async () => {
     const { container, settings } = await open();
 
-    click(control(container, 'Personal data'));
+    click(control(container, 'Personal and payment data'));
     await settle();
 
     expect(await settings.get('settings')).toMatchObject({ categories: { pii: false } });
@@ -58,6 +72,38 @@ describe('Options', () => {
     await settle();
 
     expect(await settings.get('settings')).toMatchObject({ sites: { chatgpt: false } });
+  });
+
+  it('asks Chrome before adding a site, and switches it on once allowed', async () => {
+    const access = siteAccess();
+    const { container, settings } = await open(memoryArea(), memoryArea(), access);
+    expect(control(container, 'Perplexity')?.checked).toBe(false);
+
+    click(control(container, 'Perplexity'));
+    await settle();
+
+    expect(access.request).toHaveBeenCalledWith('perplexity');
+    expect(control(container, 'Perplexity')?.checked).toBe(true);
+    expect(await settings.get('settings')).toMatchObject({ sites: { perplexity: true } });
+  });
+
+  it('leaves a site off when access is refused', async () => {
+    const { container } = await open(memoryArea(), memoryArea(), siteAccess(false));
+
+    click(control(container, 'DeepSeek'));
+    await settle();
+    expect(control(container, 'DeepSeek')?.checked).toBe(false);
+  });
+
+  it('switches off file checking and restoring', async () => {
+    const { container, settings } = await open();
+
+    click(control(container, 'Check text files'));
+    await settle();
+    click(control(container, 'Offer to put real values back'));
+    await settle();
+
+    expect(await settings.get('settings')).toMatchObject({ files: false, restore: false });
   });
 
   it('saves the allowlist when editing finishes', async () => {

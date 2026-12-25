@@ -1,7 +1,7 @@
 import type { PasteTarget, SiteAdapter } from './types';
 
-/** The element the paste is actually landing in. */
-export function targetFromEvent(event: ClipboardEvent): PasteTarget | null {
+/** The element a paste or a drop is actually landing in. */
+export function targetFromEvent(event: Event): PasteTarget | null {
   const node = event.target;
   if (!(node instanceof HTMLElement)) return null;
 

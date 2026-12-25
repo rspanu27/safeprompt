@@ -1,7 +1,10 @@
+import { allowlistPatternProblem } from '@safeprompt/core';
 import { z } from 'zod';
 
-export const SITES = ['chatgpt', 'claude', 'gemini'] as const;
-export type SiteId = (typeof SITES)[number];
+export { SITES, type SiteId } from './sites';
+
+const MAX_PATTERNS = 100;
+const MAX_PATTERN_LENGTH = 200;
 
 const severity = z.enum(['low', 'medium', 'high', 'critical']);
 
@@ -17,6 +20,9 @@ const sites = z.object({
   chatgpt: z.boolean().catch(true),
   claude: z.boolean().catch(true),
   gemini: z.boolean().catch(true),
+  copilot: z.boolean().catch(true),
+  perplexity: z.boolean().catch(true),
+  deepseek: z.boolean().catch(true),
 });
 
 export const DEFAULT_SETTINGS = {
@@ -32,7 +38,18 @@ export const DEFAULT_SETTINGS = {
     infrastructure: true,
     diagnostic: true,
   },
-  sites: { chatgpt: true, claude: true, gemini: true },
+  sites: {
+    chatgpt: true,
+    claude: true,
+    gemini: true,
+    copilot: true,
+    perplexity: true,
+    deepseek: true,
+  },
+  /** Check text files as well as pasted text. */
+  files: true,
+  /** Offer to fill in the real values when a reply with placeholders is copied. */
+  restore: true,
   allowlist: [] as string[],
   history: true,
 };
@@ -51,7 +68,9 @@ export const settingsSchema = z
     threshold: severity.catch(DEFAULT_SETTINGS.threshold),
     categories: categories.catch(DEFAULT_SETTINGS.categories),
     sites: sites.catch(DEFAULT_SETTINGS.sites),
-    allowlist: z.array(z.string().max(200)).max(100).catch([]),
+    files: z.boolean().catch(DEFAULT_SETTINGS.files),
+    restore: z.boolean().catch(DEFAULT_SETTINGS.restore),
+    allowlist: z.array(z.string().max(MAX_PATTERN_LENGTH)).max(MAX_PATTERNS).catch([]),
     history: z.boolean().catch(DEFAULT_SETTINGS.history),
   })
   .catch(DEFAULT_SETTINGS);
@@ -60,4 +79,17 @@ export type Settings = z.infer<typeof settingsSchema>;
 
 export function parseSettings(raw: unknown): Settings {
   return settingsSchema.parse(raw ?? {});
+}
+
+/**
+ * The settings with one more value on the allowlist, or null if it can't go
+ * there: `*` would match more than the value itself, and going over a limit
+ * would make the whole list invalid.
+ */
+export function withAllowed(settings: Settings, value: string): Settings | null {
+  if (value.includes('*') || /[\r\n]/.test(value) || value !== value.trim()) return null;
+  if (value.length > MAX_PATTERN_LENGTH || allowlistPatternProblem(value) !== null) return null;
+  if (settings.allowlist.includes(value)) return settings;
+  if (settings.allowlist.length >= MAX_PATTERNS) return null;
+  return { ...settings, allowlist: [...settings.allowlist, value] };
 }

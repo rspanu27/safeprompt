@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { OPTIONAL_ORIGINS } from './src/settings/sites';
 
 export default defineConfig({
   srcDir: 'src',
@@ -22,7 +23,11 @@ export default defineConfig({
       'https://gemini.google.com/*',
     ],
 
-    // Settings only. Scanned content never reaches storage.
-    permissions: ['storage'],
+    // Asked for one at a time, when the user turns a site on in the settings.
+    optional_host_permissions: Object.values(OPTIONAL_ORIGINS).flat(),
+
+    // `storage` for settings; scanned content never reaches it. `scripting` to
+    // run on the optional sites once they are allowed.
+    permissions: ['storage', 'scripting'],
   },
 });

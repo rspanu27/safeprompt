@@ -1,5 +1,6 @@
 import { chatgptAdapter } from './chatgpt';
 import { claudeAdapter } from './claude';
+import { copilotAdapter, deepseekAdapter, perplexityAdapter } from './optional';
 import { geminiAdapter } from './gemini';
 import { genericAdapter } from './generic';
 import type { SiteAdapter } from './types';
@@ -9,6 +10,9 @@ const ADAPTERS: readonly SiteAdapter[] = [
   chatgptAdapter,
   claudeAdapter,
   geminiAdapter,
+  copilotAdapter,
+  perplexityAdapter,
+  deepseekAdapter,
   genericAdapter,
 ];
 

@@ -5,7 +5,8 @@ export const NOTICE_CSS = `
   ${THEME_CSS}
 
   .notice {
-    width: min(340px, calc(100vw - 32px));
+    box-sizing: border-box;
+    width: min(376px, calc(100vw - 32px));
     padding: 14px 16px 12px;
     background: var(--sheet);
     color: var(--ink);
@@ -15,6 +16,8 @@ export const NOTICE_CSS = `
     font: 13.5px/1.5 var(--sans);
     color-scheme: light dark;
   }
+
+  .notice.calm { border-left-color: var(--focus); }
 
   p { margin: 0; }
 
@@ -31,7 +34,15 @@ export const NOTICE_CSS = `
   /* The address is one long word, so let it break instead of overflowing. */
   .report { margin-top: 8px; color: var(--graphite); overflow-wrap: anywhere; }
 
-  .actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .changes {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: var(--graphite);
+  }
+
+  .changes li + li { margin-top: 4px; }
+
+  .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 
   a { color: var(--ink); font-weight: 500; text-underline-offset: 3px; }
 
@@ -47,6 +58,9 @@ export const NOTICE_CSS = `
   }
 
   button:hover { border-color: var(--graphite); }
+
+  button.primary { background: var(--ink); border-color: var(--ink); color: var(--sheet); }
+  button.primary:hover { opacity: 0.88; }
 
   /* The address: a button, because clicking copies it, but it reads as a link. */
   button.link {

@@ -116,8 +116,8 @@ export const MODAL_CSS = `
 
   ul { margin: 0; padding: 0; list-style: none; }
 
-  li { padding: 10px 0; border-top: 1px solid var(--rule); }
-  li:first-child { border-top: none; padding-top: 2px; }
+  .findings li { padding: 10px 0; border-top: 1px solid var(--rule); }
+  .findings li:first-child { border-top: none; padding-top: 2px; }
 
   .finding-label {
     display: flex;
@@ -133,8 +133,34 @@ export const MODAL_CSS = `
   .severity.high { color: var(--high); }
   .severity.critical { color: var(--critical); }
 
-  .finding-parts { margin-top: 2px; font-size: 13px; }
   .finding-why { margin-top: 2px; font-size: 13px; color: var(--graphite); }
+
+  .value {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+
+  .value label { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer; }
+  .value label span { overflow-wrap: anywhere; }
+  .value input { flex: none; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .value input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .value code { color: var(--graphite); font: 12px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+
+  .allowed { flex: none; color: var(--graphite); }
+  .hint { margin-top: 8px; font-size: 13px; color: var(--graphite); }
+
+  .hidden-links {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-left: 3px solid var(--high);
+    background: var(--page);
+    border-radius: 0 8px 8px 0;
+    font-size: 13px;
+  }
 
   .notice {
     padding: 10px 24px;
@@ -170,6 +196,16 @@ export const MODAL_CSS = `
 
   button.subtle { margin-right: auto; border-color: transparent; color: var(--graphite); }
   button.subtle:hover { color: var(--ink); border-color: transparent; }
+
+  button.link {
+    flex: none;
+    padding: 0;
+    border: none;
+    border-radius: 2px;
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 
   @media (max-width: 480px) {
     header { padding: 18px 18px 4px; }

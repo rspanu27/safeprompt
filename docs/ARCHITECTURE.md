@@ -73,13 +73,17 @@ Each detector lives in its own file with its own tests, and is registered in
 
 | Detector              | Severity | How it works                                                                       |
 | --------------------- | -------- | ---------------------------------------------------------------------------------- |
-| `private-key`         | critical | A PEM block whose `END` line names the same key type as its `BEGIN` line           |
+| `private-key`         | critical | A PEM block, or whatever is there of one cut off at either end                     |
 | `database-url`        | critical | Parses the connection string into user, password, host and database name           |
-| `cloud-token`         | varies   | Known prefixes and lengths for AWS, GitHub, Stripe, Slack and OpenAI keys          |
+| `cloud-token`         | varies   | Known prefixes and lengths for about 25 providers' keys                            |
 | `jwt`                 | high     | Decodes the header and checks it is JSON with an `alg` field                       |
-| `password-assignment` | high     | A value assigned to a name containing `password`, `secret`, `api_key` and so on    |
+| `url-credentials`     | high     | The password in `https://user:password@host`, and `Authorization` headers          |
+| `password-assignment` | high     | A value given to a name containing `password`, `secret`, `api_key` and so on       |
+| `credit-card`         | high     | Issuer, length, grouping and check digit, leaving out published test numbers       |
+| `iban`                | medium   | Country, length and check digits                                                   |
 | `private-ip`          | medium   | Checks each octet is in range, then compares against private and link-local ranges |
 | `internal-hostname`   | medium   | Reserved suffixes like `.internal` and `.corp`, and Kubernetes service addresses   |
+| `phone`               | low      | A country code, North American grouping, or a label such as `phone:`               |
 | `email`               | low      | Address format, excluding documentation domains and credentials inside URLs        |
 
 Most detectors use a regular expression to find candidates and then check the
@@ -87,28 +91,32 @@ candidate's structure: decoding the JWT header, parsing the connection string,
 checking the IP octets. The structural check is what keeps the false positive
 rate down.
 
+`password-assignment` reads a value differently depending on where it is. In an
+env file the value is everything up to the next space, in a query string it ends
+at `&`, and in code it ends at punctuation. A value that ends too early leaves
+the rest of a password in the text. Bare values that look like code, such as
+`config.db.password` or `getPassword()`, are skipped.
+
 Values that come from free text also go through a shared filter
 (`detectors/shared/placeholders.ts`). It recognises template syntax such as
 `${DB_PASSWORD}`, references like `process.env.API_KEY`, example keys from
-vendor documentation, and dummy values like `xxxxxxxx`. Documentation is full of
-these, and the filter is the reason a pasted README produces no findings.
+vendor documentation, and dummy values like `xxxxxxxx`. It judges the whole value: `your-password-here` is
+a dummy, and `fake-Hq7Kd0Lm2` is not. Documentation is full of these, and the filter is the reason a pasted README produces no findings.
 
 ### Overlapping findings
 
 Detectors run independently, so a single `postgres://user:pw@host/db` is matched
 by the connection string, password and hostname detectors at the same time.
-Redacting all three would mangle the output. `resolveOverlaps` keeps a set of
-findings that don't overlap: the higher severity wins, then the longer span,
-then the one that starts first, and finally the detector id so that the result
-never depends on the order detectors are registered in. The finding that wins
-records which other detectors also matched, so the warning can still mention
-that a connection string contained a password.
+Redacting all three would mangle the output. `resolveOverlaps` turns each run of
+overlapping findings into one. The higher severity names it, then the longer
+span, then the one that starts first, and finally the detector id so that the
+result never depends on the order detectors are registered in. It records what
+else matched, so the warning can still mention that a connection string contained
+a password.
 
-The accepted findings are kept sorted by position and never overlap each other,
-so a new candidate only needs to be compared with its neighbours, which are
-found with a binary search. The first version compared each candidate with every
-accepted finding. That version is still in the property tests, and the current
-one has to give identical results.
+The result covers everything that any of them matched. It used to cover only the
+winner's own span, which leaked: in `API_SECRET="sk_live_…:rest"` the Stripe key
+won and `:rest` stayed in the text.
 
 ### Context
 
@@ -149,8 +157,12 @@ time so their structure is kept:
 postgres://[DB_USER_1]:[DB_PASSWORD_1]@[DB_HOST_1]:5432/[DB_NAME_1]
 ```
 
-`rehydrate` does the reverse and puts the original values back, for example into
-an assistant's reply.
+A scan can be given the tokens from earlier ones. The same value then gets the
+same token again, and a new value never gets one that is taken, so `[EMAIL_1]`
+means one thing throughout a conversation.
+
+`rehydrate` does the reverse and puts the original values back. `redactExcept`
+redacts everything but the values the user unticked.
 
 ## The extension
 
@@ -190,12 +202,12 @@ Each supported site has an adapter. It matches the page's hostname against an
 exact list (so `chatgpt.com.evil.test` isn't treated as ChatGPT) and checks that
 the paste is going into the message box. Pastes into search fields or settings
 forms are ignored. The code that inserts text is shared between the adapters,
-because all three sites accept text in one of two ways:
+because the sites all accept text in one of two ways:
 
 - Rich text editors get the text as a paste event that SafePrompt dispatches
   itself, with the text attached as clipboard data. The editor handles it the
   way it handles the user's own paste, in a single edit. ProseMirror (ChatGPT
-  and Claude) takes it directly. The older Quill editor on Gemini handles a
+  and Claude) and Lexical (Perplexity) take it directly. The older Quill editor on Gemini handles a
   paste by moving focus to a hidden box and reading what the browser pasted
   there, so SafePrompt fills that box itself. The interceptor recognises these
   pastes and lets them through.
@@ -211,9 +223,47 @@ because all three sites accept text in one of two ways:
   prototype, followed by an `input` event. This is needed for React-controlled
   fields to pick up the change.
 
+The three optional sites are optional host permissions, asked for when the user
+turns one on. Adding them to the required ones would make Chrome disable the
+extension for every existing user until they accept. A background script
+registers the content script for whichever of them are allowed.
+
+### Files
+
+Reading a file is asynchronous, and by the time it is read the page would have
+it. So the event that delivers the file (`change`, `drop` or `paste`) is stopped,
+the file is read and scanned, and then an equivalent event is dispatched with
+either the same files or redacted copies. Events with no text file in them are
+not touched. If anything fails, the original files are delivered.
+
+### Links
+
+Copying from a web page puts a formatted version on the clipboard next to the
+plain text, and rich editors use it. A link in it can have a token in its address
+that the plain text doesn't show, so those addresses are scanned as well. The
+redacted version is always sent as plain text.
+
+### Putting values back
+
+The content script remembers what each placeholder it sent stands for, in memory
+only. When the user copies text containing one, a notice offers to copy it again
+with the real values. A selection is read directly. A page's own "Copy" button
+writes to the clipboard from code that a content script can't observe, and
+reading the clipboard would need another permission, so SafePrompt finds the code
+block or message the button belongs to and uses its text.
+
 Opening the warning dialog moves focus away from the editor and loses the
 cursor position, so the selection is saved during the paste event and restored
 before inserting.
+
+### Announcing an update
+
+`whats-new/release.ts` holds one version and what changed in it. After an update
+that crosses that version, the background script stores it, and the content script
+shows the notice until it is dismissed. A release that leaves the file alone shows
+nothing. The text ships with the extension, so nothing is fetched. Chrome only
+runs the new code in pages loaded after the update, so a chat that was already
+open shows the notice once it is reloaded.
 
 ### Failing open
 
@@ -222,17 +272,15 @@ All adapter code is wrapped by `failOpen`, and the paste is only cancelled once
 everything that could throw has succeeded. If an adapter breaks, the paste goes
 through as normal.
 
-This has a cost: after a site redesign, pastes on that site aren't checked until
-the adapter is updated. The alternative would be blocking or losing people's
-pastes, and they would uninstall the extension.
+Once the paste is cancelled it can't be handed back, so if the dialog then fails
+to open, the redacted text is pasted. That is the only version that neither loses
+the paste nor sends something nobody agreed to.
 
-What the extension can do is say so. Each adapter can tell whether its message
-box is on the page. If a paste goes into a text area or a rich editor while the
-page has no message box the adapter recognises, a small notice says that paste
-was not checked. It shows once per page, and it leaves out single-line inputs so
-that a login or search field doesn't set it off. The popup asks the page the
-same question, so it says "can't find a message box" where it used to say it was
-watching. If the page doesn't answer at all, the tab was open before the
+Each adapter can tell whether its message box is on the page. If it isn't, the
+site has probably been redesigned, and SafePrompt checks pastes into any text
+area or rich editor instead. A small notice says so, once per page. Single-line
+inputs are left out so that a login or search field doesn't set it off. The popup
+asks the page the same question. If the page doesn't answer at all, the tab was open before the
 extension was installed or updated, and the popup asks for a reload.
 
 ### The warning dialog
@@ -270,11 +318,14 @@ identifiers. Only the latest 200 entries are kept.
 
 ### Accuracy
 
-`pnpm eval` scores each detector against 49 labelled samples. 23 contain secrets,
-and 26 contain text chosen because it looks like secrets: README setup blocks,
+`pnpm eval` scores each detector against 101 labelled samples. 55 contain secrets,
+and 46 contain text chosen because it looks like secrets: README setup blocks,
 git logs, UUIDs, lockfile hashes and minified JavaScript. Detectors are scored
 on their own output rather than through the full pipeline, so one detector's
-numbers aren't affected by another one winning an overlap. The results are
+numbers aren't affected by another one winning an overlap. A finding counts as
+correct if it overlaps the value, which says nothing about whether all of it was
+redacted, so the full scanner is also run and any expected value it doesn't cover
+completely is listed. The results are
 written to [EVALUATION.md](EVALUATION.md). CI fails if precision, recall or
 context classification accuracy drop below the committed baseline, or if the
 committed report doesn't match what `pnpm eval` produces.
@@ -283,8 +334,8 @@ committed report doesn't match what `pnpm eval` produces.
 
 `pnpm bench` times scans of realistic text from 1 KB to 1 MB, plus inputs
 designed to make regular expressions backtrack, and fails if any median time
-goes over its limit. On a laptop, a typical 10 KB paste takes about 2 ms and
-1 MB takes about 140 ms. The limits in CI are several times higher than that to
+goes over its limit. On a laptop, a typical 10 KB paste takes about 4 ms and
+1 MB takes about 250 ms. The limits in CI are several times higher than that to
 allow for slower machines.
 
 The first time the benchmark ran, it didn't finish. Two detectors took time
@@ -304,13 +355,22 @@ have property-based tests using fast-check, which check that:
 - redacting and then rehydrating gives back the original text
 - text outside the findings is unchanged
 - each finding is replaced with a placeholder of its own type
-- resolution never leaves overlapping findings, and only drops a finding when it
-  overlaps one that was kept
+- resolution never leaves overlapping findings, and covers exactly the characters
+  the findings covered
+- a random secret written in any of 13 formats leaves no piece of itself in the
+  redacted text
 
 To check that the tests actually catch bugs, I broke the code on purpose and ran
 them. This showed that a bug in placeholder numbering went undetected, because
 the random inputs almost never produced the case that triggers it. The
 generators now favour short findings and repetitive text.
+
+`pnpm e2e` loads the built extension into Chromium with Playwright and opens the
+sites' real addresses. The tests answer those requests themselves, with pages
+built around the editor libraries the sites use: ProseMirror, both generations of
+Quill, Lexical and a React textarea. The two worst bugs so far, a frozen page on
+long pastes and an unrecognised message box, only happened in a real browser with
+a real editor. These tests don't notice when a site changes its own markup.
 
 ## Design decisions
 

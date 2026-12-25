@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTACT_EMAIL, reportUrl } from '../links';
 import { click, mount, type Mounted } from '../testing';
-import { UnwatchedNotice } from './UnwatchedNotice';
+import { UnrecognisedNotice } from './UnrecognisedNotice';
 
 let mounted: Mounted | undefined;
 
@@ -11,18 +11,18 @@ afterEach(() => {
 });
 
 async function show(onDismiss: () => void = () => undefined): Promise<HTMLElement> {
-  mounted = await mount(<UnwatchedNotice site="chatgpt" onDismiss={onDismiss} />);
+  mounted = await mount(<UnrecognisedNotice site="chatgpt" onDismiss={onDismiss} />);
   return mounted.container;
 }
 
 const buttonLabelled = (container: HTMLElement, name: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find((b) => b.textContent === name);
 
-describe('UnwatchedNotice', () => {
-  it('says the paste was not checked, and names the site', async () => {
+describe('UnrecognisedNotice', () => {
+  it('says the paste was still checked, and names the site', async () => {
     const container = await show();
 
-    expect(container.textContent).toContain('SafePrompt did not check that paste');
+    expect(container.textContent).toContain('Your paste was still checked');
     expect(container.textContent).toContain('ChatGPT has probably changed');
   });
 

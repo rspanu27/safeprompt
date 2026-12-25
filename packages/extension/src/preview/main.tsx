@@ -1,15 +1,19 @@
 import { scanText } from '@safeprompt/core';
 import { createRoot } from 'react-dom/client';
+import { isOptionalSite } from '../settings/sites';
 import { memoryArea } from '../storage/area';
 import { WarningModal } from '../ui/modal/WarningModal';
-import { UnwatchedNotice } from '../ui/notice/UnwatchedNotice';
+import { RestoreNotice } from '../ui/notice/RestoreNotice';
+import { UnrecognisedNotice } from '../ui/notice/UnrecognisedNotice';
+import { WhatsNewNotice } from '../ui/notice/WhatsNewNotice';
 import { Options } from '../ui/options/Options';
 import { Popup, type TabStatus } from '../ui/popup/Popup';
 
 /**
  * Development only, never bundled into the extension. Open with `?view=modal`,
- * `?view=notice`, `?view=popup` or `?view=options`. The popup also takes
- * `&page=no-composer` or `&page=unreachable`.
+ * `?view=notice`, `?view=restore`, `?view=new`, `?view=popup` or
+ * `?view=options`. The popup also takes `&page=no-composer` or
+ * `&page=unreachable`, and the dialog `&text=`, `&link=` and `&file=`.
  */
 
 const PASTE = [
@@ -91,7 +95,14 @@ async function mount(target: HTMLElement): Promise<void> {
           onOpenSettings={() => undefined}
         />
       ) : (
-        <Options settingsArea={area} historyArea={area} />
+        <Options
+          settingsArea={area}
+          historyArea={area}
+          access={{
+            has: (site) => Promise.resolve(!isOptionalSite(site)),
+            request: () => Promise.resolve(true),
+          }}
+        />
       );
     createRoot(target).render(page);
     return;
@@ -99,14 +110,35 @@ async function mount(target: HTMLElement): Promise<void> {
 
   if (view === 'notice') {
     const shadow = shadowOverFiller(target, 'position:fixed;right:16px;bottom:16px');
-    createRoot(shadow).render(<UnwatchedNotice site="chatgpt" onDismiss={() => undefined} />);
+    createRoot(shadow).render(<UnrecognisedNotice site="chatgpt" onDismiss={() => undefined} />);
     return;
   }
 
+  if (view === 'restore') {
+    const shadow = shadowOverFiller(target, 'position:fixed;right:16px;bottom:16px');
+    createRoot(shadow).render(
+      <RestoreNotice count={3} onRestore={() => Promise.resolve()} onDismiss={() => undefined} />,
+    );
+    return;
+  }
+
+  if (view === 'new') {
+    const shadow = shadowOverFiller(target, 'position:fixed;right:16px;bottom:16px');
+    createRoot(shadow).render(<WhatsNewNotice onDismiss={() => undefined} />);
+    return;
+  }
+
+  const text = params.get('text') ?? PASTE;
+  const link = params.get('link');
+  const file = params.get('file');
   const shadow = shadowOverFiller(target, 'position:fixed;inset:0');
   createRoot(shadow).render(
     <WarningModal
-      result={scanText(params.get('text') ?? PASTE)}
+      original={text}
+      result={scanText(text)}
+      hidden={link === null ? null : scanText(link)}
+      {...(file === null ? {} : { fileName: file })}
+      onAllow={() => true}
       onPasteRedacted={() => undefined}
       onPasteOriginal={() => undefined}
       onCancel={() => undefined}

@@ -34,7 +34,10 @@ interface Status {
 function statusFor(settings: Settings, site: SiteId | null, page: TabStatus): Status {
   if (!settings.enabled) return { text: 'Protection is off everywhere.', tone: 'off' };
   if (site === null) {
-    return { text: 'Open ChatGPT, Claude or Gemini to use SafePrompt.', tone: 'off' };
+    return {
+      text: 'Open an AI chat to use SafePrompt. Settings lists the sites it works on.',
+      tone: 'off',
+    };
   }
 
   const name = SITE_NAMES[site];
@@ -45,7 +48,7 @@ function statusFor(settings: Settings, site: SiteId | null, page: TabStatus): St
   }
   if (page === 'no-composer') {
     return {
-      text: "Can't find a message box on this page. Pastes here are not checked.",
+      text: "Can't find the usual message box here. Other text boxes are still checked.",
       tone: 'warn',
     };
   }

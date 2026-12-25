@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryArea } from '../storage/area';
 import { policyFor } from './policy';
-import { DEFAULT_SETTINGS, parseSettings } from './schema';
+import { DEFAULT_SETTINGS, parseSettings, withAllowed } from './schema';
 import { createSettingsCache, loadSettings, saveSettings } from './store';
 
 describe('parseSettings', () => {
@@ -35,6 +35,27 @@ describe('parseSettings', () => {
 
   it('drops keys it does not know', () => {
     expect(parseSettings({ surprise: 1 })).not.toHaveProperty('surprise');
+  });
+});
+
+describe('withAllowed', () => {
+  it('adds a value once', () => {
+    const once = withAllowed(DEFAULT_SETTINGS, 'db.internal');
+    if (once === null) throw new Error('expected it to be added');
+
+    expect(once.allowlist).toEqual(['db.internal']);
+    expect(withAllowed(once, 'db.internal')).toBe(once);
+  });
+
+  it('refuses a value that would match more than itself, or break the list', () => {
+    for (const value of ['a*b.internal', 'abc', 'x'.repeat(201), 'two\nlines']) {
+      expect(withAllowed(DEFAULT_SETTINGS, value), value).toBeNull();
+    }
+    const full = {
+      ...DEFAULT_SETTINGS,
+      allowlist: Array.from({ length: 100 }, (_, i) => `v${i}00`),
+    };
+    expect(withAllowed(full, 'db.internal')).toBeNull();
   });
 });
 

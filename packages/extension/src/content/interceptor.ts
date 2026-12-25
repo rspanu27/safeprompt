@@ -1,16 +1,27 @@
-import { scanText, severityAtLeast, type ScanResult } from '@safeprompt/core';
+import { scanText, severityAtLeast, type ScanOptions, type ScanResult } from '@safeprompt/core';
 import { policyFor, type PastePolicy } from '../settings/policy';
 import { DEFAULT_SETTINGS } from '../settings/schema';
 import { resolveAdapter } from './adapters';
 import { targetFromEvent } from './adapters/generic';
-import type { PasteTarget } from './adapters/types';
+import type { PasteTarget, SiteAdapter } from './adapters/types';
 import { failOpen } from './guard';
-import { captureSelection, insertText, isOwnPaste, type SelectionSnapshot } from './insert';
+import { hiddenLinks } from './hidden-links';
+import {
+  captureSelection,
+  insertText,
+  isOwnPaste,
+  selectionAtPoint,
+  type SelectionSnapshot,
+} from './insert';
 
 export interface PasteDecision {
   /** Exactly what was on the clipboard, so "paste original" needs no round-trip. */
   readonly original: string;
+  /** The formatted version, if there was one. Only used for "paste original". */
+  readonly html: string;
   readonly result: ScanResult;
+  /** Findings in link addresses the plain text doesn't show, if there are any. */
+  readonly hidden: ScanResult | null;
   /** Adapter id, e.g. `claude`. Recorded in history instead of the URL. */
   readonly site: string;
   readonly target: PasteTarget;
@@ -21,36 +32,48 @@ export interface InterceptorOptions {
   /** Called when a paste is held. The paste is already cancelled by this point. */
   readonly onHold: (decision: PasteDecision) => void;
   /**
-   * Called when a paste went through unchecked because the page has no message
-   * box the site's adapter recognises. The paste is not touched.
+   * Called when a paste goes into a text box on a page where the site's adapter
+   * can't find its message box. The paste is checked all the same.
    */
-  readonly onUnwatched?: (site: string) => void;
+  readonly onUnrecognised?: (site: string) => void;
   /** Read at the moment of each paste, so settings changes apply immediately. */
   readonly policy?: (site: string) => PastePolicy;
+  /** Placeholders already used on this page. */
+  readonly tokens?: Pick<ScanOptions, 'known' | 'reserved'>;
   readonly location?: URL;
-}
-
-/**
- * A message box is a textarea or a rich editor, never a single-line input.
- * Leaving inputs out keeps a paste into a login or search field from looking
- * like a missed message box.
- */
-function couldBeComposer(event: ClipboardEvent): boolean {
-  const target = targetFromEvent(event);
-  return target !== null && !(target.element instanceof HTMLInputElement);
 }
 
 const defaultPolicy = (site: string): PastePolicy => policyFor(DEFAULT_SETTINGS, site);
 
 /**
- * Decide whether to hold a paste.
+ * The field this is going into, if it is one to check.
  *
- * Returns the decision if the paste was cancelled, or null if it was allowed
- * through. Everything that could throw is wrapped, so if something fails the
- * paste is let through and the user doesn't lose it.
+ * Anything that isn't the message box is normally left alone: a search field,
+ * say. But if the page has no message box the adapter knows, the site has
+ * probably changed, and the text box being pasted into may well be the new one.
+ * A message box is never a single-line input, so those stay out of it.
+ */
+function resolveField(
+  event: Event,
+  adapter: SiteAdapter,
+): { target: PasteTarget; recognised: boolean } | null {
+  const composer = adapter.resolveTarget(event);
+  if (composer !== null) return { target: composer, recognised: true };
+
+  const target = targetFromEvent(event);
+  if (target === null || target.element instanceof HTMLInputElement) return null;
+  return adapter.hasComposer(document) ? null : { target, recognised: false };
+}
+
+/**
+ * Decide whether to hold a paste, or text being dropped.
+ *
+ * Returns the decision if it was cancelled, or null if it was allowed through.
+ * Everything that could throw is wrapped, so if something fails the paste is
+ * let through and the user doesn't lose it.
  */
 export function handlePaste(
-  event: ClipboardEvent,
+  event: ClipboardEvent | DragEvent,
   options: InterceptorOptions,
 ): PasteDecision | null {
   // The paste SafePrompt makes once the user has chosen. Holding it again would
@@ -58,35 +81,47 @@ export function handlePaste(
   if (isOwnPaste(event)) return null;
 
   const decision = failOpen<PasteDecision | null>(null, () => {
-    const text = event.clipboardData?.getData('text/plain') ?? '';
+    const data = 'dataTransfer' in event ? event.dataTransfer : event.clipboardData;
+    const text = data?.getData('text/plain') ?? '';
+    const html = data?.getData('text/html') ?? '';
     if (text.trim().length === 0) return null;
 
-    const url = options.location ?? new URL(window.location.href);
-    const adapter = resolveAdapter(url);
+    const adapter = resolveAdapter(options.location ?? new URL(window.location.href));
     const policy = (options.policy ?? defaultPolicy)(adapter.id);
     if (!policy.active) return null;
 
-    const target = adapter.resolveTarget(event);
-    if (target === null) {
-      // Not the message box, which is normally fine: a search field, say. But
-      // if the page has no message box the adapter knows at all, the site has
-      // probably changed and this may be the composer going unchecked.
-      if (couldBeComposer(event) && !adapter.hasComposer(document)) {
-        options.onUnwatched?.(adapter.id);
-      }
-      return null;
+    const field = resolveField(event, adapter);
+    if (field === null) return null;
+    if (!field.recognised) {
+      failOpen(undefined, () => options.onUnrecognised?.(adapter.id));
     }
 
-    const result = scanText(text, policy.scan);
-    if (result.findings.length === 0) return null;
-    if (!severityAtLeast(result.risk.level, policy.threshold)) return null;
+    const isHeld = (r: ScanResult): boolean =>
+      r.findings.length > 0 && severityAtLeast(r.risk.level, policy.threshold);
+
+    const scan = { ...policy.scan, ...options.tokens };
+    const result = scanText(text, scan);
+    // Only a rich editor uses the formatted version.
+    const links =
+      field.target.kind === 'contenteditable'
+        ? failOpen<string[]>([], () => hiddenLinks(html, text))
+        : [];
+    const linkResult = links.length > 0 ? scanText(links.join('\n'), scan) : null;
+    const hidden = linkResult !== null && isHeld(linkResult) ? linkResult : null;
+
+    if (!isHeld(result) && hidden === null) return null;
 
     return {
       original: text,
+      html,
       result,
+      hidden,
       site: adapter.id,
-      target,
-      selection: captureSelection(target),
+      target: field.target,
+      selection:
+        'dataTransfer' in event
+          ? selectionAtPoint(field.target, event.clientX, event.clientY)
+          : captureSelection(field.target),
     };
   });
 
@@ -97,9 +132,23 @@ export function handlePaste(
   // and ignores defaultPrevented, so the editor has to never see the event.
   event.preventDefault();
   event.stopImmediatePropagation();
-  options.onHold(decision);
+
+  try {
+    options.onHold(decision);
+  } catch {
+    recoverPaste(decision);
+  }
 
   return decision;
+}
+
+/**
+ * For when the dialog can't be shown. The paste is already cancelled, so
+ * without this it would vanish. The redacted text is the only version that is
+ * safe to put in without asking.
+ */
+export function recoverPaste(decision: PasteDecision): void {
+  completePaste(decision, decision.result.redacted);
 }
 
 /**
@@ -107,11 +156,14 @@ export function handlePaste(
  *
  * The user has already chosen at this point, so a failure here loses their
  * text. Returning false lets the caller say so rather than failing silently.
+ *
+ * `formatted` sends the clipboard's formatted version along, links included, so
+ * it is only for the untouched original.
  */
-export function completePaste(decision: PasteDecision, text: string): boolean {
+export function completePaste(decision: PasteDecision, text: string, formatted = false): boolean {
   return failOpen(false, () => {
     decision.selection.restore();
-    return insertText(decision.target, text);
+    return insertText(decision.target, text, formatted ? decision.html : '');
   });
 }
 
@@ -123,16 +175,29 @@ export function cancelPaste(decision: PasteDecision): void {
 }
 
 export function installInterceptor(options: InterceptorOptions): () => void {
-  const listener = (event: Event): void => {
-    handlePaste(event as ClipboardEvent, options);
-  };
+  // Text dragged from the page itself is already there, usually being moved
+  // around inside the message box.
+  let dragFromPage = false;
+
+  const listeners: readonly (readonly [string, (event: Event) => void])[] = [
+    ['paste', (event) => handlePaste(event as ClipboardEvent, options)],
+    [
+      'drop',
+      (event) => {
+        if (!dragFromPage) handlePaste(event as DragEvent, options);
+        dragFromPage = false;
+      },
+    ],
+    ['dragstart', () => (dragFromPage = true)],
+    ['dragend', () => (dragFromPage = false)],
+  ];
 
   // Window, capture phase: the first point in the event's path, ahead of every
   // document and element listener the page or its editor registers, whatever
   // order they were added in.
-  window.addEventListener('paste', listener, true);
+  for (const [type, listener] of listeners) window.addEventListener(type, listener, true);
 
   return () => {
-    window.removeEventListener('paste', listener, true);
+    for (const [type, listener] of listeners) window.removeEventListener(type, listener, true);
   };
 }

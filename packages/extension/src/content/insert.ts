@@ -9,6 +9,22 @@ export interface SelectionSnapshot {
   restore(): void;
 }
 
+/**
+ * The place text was dropped on, for a rich editor. In a textarea the browser
+ * doesn't say where that is, so the caret stays where it was.
+ */
+export function selectionAtPoint(target: PasteTarget, x: number, y: number): SelectionSnapshot {
+  const caret = target.kind === 'value' ? null : document.caretPositionFromPoint(x, y);
+  if (caret === null || !target.element.contains(caret.offsetNode)) return captureSelection(target);
+
+  return {
+    restore() {
+      target.element.focus();
+      window.getSelection()?.collapse(caret.offsetNode, caret.offset);
+    },
+  };
+}
+
 export function captureSelection(target: PasteTarget): SelectionSnapshot {
   if (target.kind === 'value') {
     const { element } = target;
@@ -88,7 +104,7 @@ export function isOwnPaste(event: Event): boolean {
 
 /** One `<p>` per line, the shape a browser gives pasted plain text. */
 function paragraphs(text: string): HTMLElement[] {
-  return text.split('\n').map((line) => {
+  return text.split(/\r\n|\r|\n/).map((line) => {
     const p = document.createElement('p');
     if (line === '') p.appendChild(document.createElement('br'));
     else p.textContent = line;
@@ -105,9 +121,10 @@ function paragraphs(text: string): HTMLElement[] {
  * seconds on Gemini. A paste event is a single edit however long the text is,
  * and the editor treats it exactly like the user's own paste.
  */
-function pasteInto(element: HTMLElement, text: string): boolean {
+function pasteInto(element: HTMLElement, text: string, html: string): boolean {
   const data = new DataTransfer();
   data.setData('text/plain', text);
+  if (html !== '') data.setData('text/html', html);
   const event = new ClipboardEvent('paste', {
     clipboardData: data,
     bubbles: true,
@@ -146,10 +163,10 @@ function pasteInto(element: HTMLElement, text: string): boolean {
  * updates its model. Writing to the DOM directly desynchronises that model, and
  * the editor throws the text away on its next render.
  */
-function insertIntoEditable(element: HTMLElement, text: string): boolean {
+function insertIntoEditable(element: HTMLElement, text: string, html: string): boolean {
   let pasted = false;
   try {
-    pasted = pasteInto(element, text);
+    pasted = pasteInto(element, text, html);
   } catch {
     // No DataTransfer or ClipboardEvent constructor. Use the slow path.
   }
@@ -179,9 +196,12 @@ function insertIntoEditable(element: HTMLElement, text: string): boolean {
   return true;
 }
 
-/** Returns false if the text could not be inserted, so the caller can recover. */
-export function insertText(target: PasteTarget, text: string): boolean {
+/**
+ * Returns false if the text could not be inserted, so the caller can recover.
+ * `html` is a formatted version of the same text, for editors that take one.
+ */
+export function insertText(target: PasteTarget, text: string, html = ''): boolean {
   return target.kind === 'value'
     ? insertIntoValue(target.element, text)
-    : insertIntoEditable(target.element, text);
+    : insertIntoEditable(target.element, text, html);
 }

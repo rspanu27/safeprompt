@@ -29,6 +29,9 @@ export const SITE_NAMES: Record<SiteId, string> = {
   chatgpt: 'ChatGPT',
   claude: 'Claude',
   gemini: 'Gemini',
+  copilot: 'Copilot',
+  perplexity: 'Perplexity',
+  deepseek: 'DeepSeek',
 };
 
 /** Display name for a recorded site id, which may predate the current list. */
@@ -39,18 +42,18 @@ export function siteName(id: string): string {
 export const CATEGORY_NAMES: Record<Category, string> = {
   secret: 'Secrets and API keys',
   credential: 'Credentials and tokens',
-  pii: 'Personal data',
+  pii: 'Personal and payment data',
   infrastructure: 'Internal infrastructure',
   diagnostic: 'Diagnostics',
 };
 
 export const THRESHOLD_OPTIONS: readonly { value: Severity; label: string }[] = [
-  { value: 'low', label: 'Anything sensitive, including a lone email address' },
+  { value: 'low', label: 'Anything, even a single email address' },
   {
     value: 'medium',
-    label: 'Personal data in logs, internal infrastructure, and anything worse (recommended)',
+    label: 'Internal addresses, bank details and secrets (recommended)',
   },
-  { value: 'high', label: 'Secrets, tokens and credentials' },
+  { value: 'high', label: 'Card numbers, passwords and API keys' },
   { value: 'critical', label: 'Only private keys and live credentials' },
 ];
 

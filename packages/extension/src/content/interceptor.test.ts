@@ -12,11 +12,11 @@ import { insertText } from './insert';
 const SECRET = 'AWS_ACCESS_KEY_ID=AKIA2E0RZXQ7MLPKWV3B';
 const CLEAN = 'why does my build take four minutes';
 
-function pasteEvent(text: string, target: EventTarget): ClipboardEvent {
+function pasteEvent(text: string, target: EventTarget, html = ''): ClipboardEvent {
   const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
 
   Object.defineProperty(event, 'clipboardData', {
-    value: { getData: () => text },
+    value: { getData: (type: string) => (type === 'text/html' ? html : text) },
   });
   Object.defineProperty(event, 'target', { value: target });
 
@@ -92,8 +92,9 @@ describe('handlePaste', () => {
   });
 
   it('ignores a paste outside the composer on a site with an adapter', () => {
-    // ChatGPT's adapter only claims its own message box, so a search field is
+    // ChatGPT's adapter only claims its own message box, so another field is
     // left alone even though the text is sensitive.
+    composer().id = 'prompt-textarea';
     const event = pasteEvent(SECRET, composer());
     expect(handlePaste(event, { onHold: vi.fn(), location: url })).toBeNull();
   });
@@ -119,78 +120,89 @@ describe('handlePaste', () => {
   });
 
   describe('when the page has no message box it recognises', () => {
-    it('reports a paste into a text area, and still lets it through', () => {
-      const onUnwatched = vi.fn();
+    it('checks a paste into any text area, and reports it', () => {
+      const onUnrecognised = vi.fn();
       const event = pasteEvent(SECRET, composer());
 
-      expect(handlePaste(event, { onHold: vi.fn(), onUnwatched, location: url })).toBeNull();
-      expect(onUnwatched).toHaveBeenCalledWith('chatgpt');
+      const decision = handlePaste(event, { onHold: vi.fn(), onUnrecognised, location: url });
+      expect(decision?.site).toBe('chatgpt');
+      expect(event.defaultPrevented).toBe(true);
+      expect(onUnrecognised).toHaveBeenCalledWith('chatgpt');
+    });
+
+    it('lets clean text into it', () => {
+      const event = pasteEvent(CLEAN, composer());
+      expect(handlePaste(event, { onHold: vi.fn(), location: url })).toBeNull();
       expect(event.defaultPrevented).toBe(false);
     });
 
     it('reports a paste into a rich editor', () => {
-      const onUnwatched = vi.fn();
+      const onUnrecognised = vi.fn();
       const editor = document.createElement('div');
       editor.setAttribute('contenteditable', 'true');
       document.body.appendChild(editor);
 
-      handlePaste(pasteEvent(CLEAN, editor), { onHold: vi.fn(), onUnwatched, location: url });
-      expect(onUnwatched).toHaveBeenCalledOnce();
+      handlePaste(pasteEvent(CLEAN, editor), { onHold: vi.fn(), onUnrecognised, location: url });
+      expect(onUnrecognised).toHaveBeenCalledOnce();
     });
 
     it('says nothing when the message box is there and the paste went elsewhere', () => {
       // A search field or a settings form, with the real composer on the page.
-      const onUnwatched = vi.fn();
+      const onUnrecognised = vi.fn();
       const real = composer();
       real.id = 'prompt-textarea';
 
-      handlePaste(pasteEvent(SECRET, composer()), { onHold: vi.fn(), onUnwatched, location: url });
-      expect(onUnwatched).not.toHaveBeenCalled();
+      handlePaste(pasteEvent(SECRET, composer()), {
+        onHold: vi.fn(),
+        onUnrecognised,
+        location: url,
+      });
+      expect(onUnrecognised).not.toHaveBeenCalled();
     });
 
     it('says nothing for a single-line input, such as a login field', () => {
-      const onUnwatched = vi.fn();
+      const onUnrecognised = vi.fn();
       const input = document.createElement('input');
       document.body.appendChild(input);
 
-      handlePaste(pasteEvent(SECRET, input), { onHold: vi.fn(), onUnwatched, location: url });
-      expect(onUnwatched).not.toHaveBeenCalled();
+      handlePaste(pasteEvent(SECRET, input), { onHold: vi.fn(), onUnrecognised, location: url });
+      expect(onUnrecognised).not.toHaveBeenCalled();
     });
 
     it('says nothing when the paste is not going into a field at all', () => {
-      const onUnwatched = vi.fn();
+      const onUnrecognised = vi.fn();
 
       handlePaste(pasteEvent(SECRET, document.body), {
         onHold: vi.fn(),
-        onUnwatched,
+        onUnrecognised,
         location: url,
       });
-      expect(onUnwatched).not.toHaveBeenCalled();
+      expect(onUnrecognised).not.toHaveBeenCalled();
     });
 
     it('says nothing when the site is switched off', () => {
-      const onUnwatched = vi.fn();
+      const onUnrecognised = vi.fn();
       const policy = (): PastePolicy => ({ active: false, threshold: 'medium', scan: {} });
 
       handlePaste(pasteEvent(SECRET, composer()), {
         onHold: vi.fn(),
-        onUnwatched,
+        onUnrecognised,
         policy,
         location: url,
       });
-      expect(onUnwatched).not.toHaveBeenCalled();
+      expect(onUnrecognised).not.toHaveBeenCalled();
     });
 
-    it('does not break the paste if showing the notice fails', () => {
-      const onUnwatched = vi.fn(() => {
+    it('still holds the paste if showing the notice fails', () => {
+      const onUnrecognised = vi.fn(() => {
         throw new Error('notice broke');
       });
       const event = pasteEvent(SECRET, composer());
 
       expect(() =>
-        handlePaste(event, { onHold: vi.fn(), onUnwatched, location: url }),
+        handlePaste(event, { onHold: vi.fn(), onUnrecognised, location: url }),
       ).not.toThrow();
-      expect(event.defaultPrevented).toBe(false);
+      expect(event.defaultPrevented).toBe(true);
     });
   });
 
@@ -358,6 +370,115 @@ describe('installInterceptor', () => {
 
     composer().dispatchEvent(realPaste(SECRET));
     expect(onHold).not.toHaveBeenCalled();
+  });
+});
+
+describe('when the dialog fails to open', () => {
+  it('puts the redacted text in, so the paste is neither lost nor leaked', () => {
+    const el = composer();
+    const event = pasteEvent(SECRET, el);
+
+    expect(() =>
+      handlePaste(event, {
+        onHold: () => {
+          throw new Error('dialog broke');
+        },
+        location: genericUrl,
+      }),
+    ).not.toThrow();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(el.value).toBe('AWS_ACCESS_KEY_ID=[AWS_KEY_1]');
+  });
+});
+
+describe('formatted pastes', () => {
+  const LINK = '<a href="https://acme.io/d?access_token=Zk3Rw8Tn5Yb2Hc7J">dashboard</a>';
+
+  function editor(): HTMLElement {
+    const el = document.createElement('div');
+    el.setAttribute('contenteditable', 'true');
+    document.body.appendChild(el);
+    return el;
+  }
+
+  it('holds clean text whose link address carries a token', () => {
+    const decision = handlePaste(pasteEvent('see the dashboard', editor(), LINK), {
+      onHold: vi.fn(),
+      location: genericUrl,
+    });
+
+    expect(decision?.result.findings).toHaveLength(0);
+    expect(decision?.hidden?.findings).toHaveLength(1);
+  });
+
+  it('does not look at links for a plain text box, which drops them', () => {
+    const event = pasteEvent('see the dashboard', composer(), LINK);
+    expect(handlePaste(event, { onHold: vi.fn(), location: genericUrl })).toBeNull();
+  });
+
+  it('sends the formatting along with the original only', () => {
+    const el = editor();
+    const received: string[] = [];
+    el.addEventListener('paste', (event) => {
+      received.push(event.clipboardData?.getData('text/html') ?? '');
+      event.preventDefault();
+    });
+    const decision = handlePaste(pasteEvent('see the dashboard', el, LINK), {
+      onHold: vi.fn(),
+      location: genericUrl,
+    });
+    if (decision === null) throw new Error('expected the paste to be held');
+
+    completePaste(decision, decision.result.redacted);
+    completePaste(decision, decision.original, true);
+    expect(received).toEqual(['', LINK]);
+  });
+});
+
+describe('dropped text', () => {
+  function drop(text: string, target: HTMLElement): Event {
+    const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { getData: () => text } });
+    Object.defineProperty(event, 'clientX', { value: 0 });
+    Object.defineProperty(event, 'clientY', { value: 0 });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('is checked like a paste', () => {
+    const onHold = vi.fn();
+    const uninstall = installInterceptor({ onHold, location: genericUrl });
+    const el = composer();
+
+    expect(drop(CLEAN, el).defaultPrevented).toBe(false);
+    expect(drop(SECRET, el).defaultPrevented).toBe(true);
+    expect(onHold).toHaveBeenCalledOnce();
+    uninstall();
+  });
+
+  it('is left alone when it was dragged from the page itself', () => {
+    const onHold = vi.fn();
+    const uninstall = installInterceptor({ onHold, location: genericUrl });
+    const el = composer();
+
+    el.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    expect(drop(SECRET, el).defaultPrevented).toBe(false);
+    expect(drop(SECRET, el).defaultPrevented).toBe(true);
+    uninstall();
+  });
+});
+
+describe('placeholders across pastes', () => {
+  it('reuses known ones and avoids those already on the page', () => {
+    const known = new Map([['[AWS_KEY_1]', 'AKIA2E0RZXQ7MLPKWV3B']]);
+    const decision = handlePaste(pasteEvent(`${SECRET} 10.0.4.17`, composer()), {
+      onHold: vi.fn(),
+      location: genericUrl,
+      tokens: { known, reserved: () => ['[IP_1]'] },
+    });
+
+    expect(decision?.result.redacted).toBe('AWS_ACCESS_KEY_ID=[AWS_KEY_1] [IP_2]');
   });
 });
 

@@ -22,6 +22,22 @@ afterEach(() => {
 const LONG = Array.from({ length: 650 }, (_, i) => `\tline ${i}`).join('\n');
 
 describe('insertText into a rich-text editor', () => {
+  it('leaves no stray carriage returns from Windows line breaks in an older Quill', () => {
+    const container = document.createElement('div');
+    const element = editable();
+    const clipboard = document.createElement('div');
+    clipboard.className = 'ql-clipboard';
+    clipboard.setAttribute('contenteditable', 'true');
+    container.append(element, clipboard);
+    document.body.appendChild(container);
+    element.addEventListener('paste', () => {
+      clipboard.focus();
+    });
+
+    insertText({ kind: 'contenteditable', element }, 'one\r\ntwo\rthree');
+    expect([...clipboard.children].map((p) => p.textContent)).toEqual(['one', 'two', 'three']);
+  });
+
   it('hands the text over as a single paste, the way ProseMirror expects', () => {
     // execCommand makes one edit per line break, which froze ChatGPT on a long
     // paste. ProseMirror handles a paste event in one go and cancels it to

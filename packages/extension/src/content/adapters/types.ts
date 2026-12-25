@@ -22,12 +22,11 @@ export interface SiteAdapter {
    * supported site uses one of the same two mechanisms and pretending otherwise
    * would be three copies of the same code.
    */
-  resolveTarget(event: ClipboardEvent): PasteTarget | null;
+  resolveTarget(event: Event): PasteTarget | null;
   /**
    * Whether the page has an editor this adapter would accept.
    *
-   * False on a supported site usually means the site changed its markup, and
-   * pastes are going through unchecked.
+   * False on a supported site usually means the site changed its markup.
    */
   hasComposer(doc: Document): boolean;
 }

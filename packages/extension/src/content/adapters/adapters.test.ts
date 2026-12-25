@@ -10,6 +10,10 @@ describe('resolveAdapter', () => {
     expect(adapterFor('https://chat.openai.com/')).toBe('chatgpt');
     expect(adapterFor('https://claude.ai/chat/123')).toBe('claude');
     expect(adapterFor('https://gemini.google.com/app')).toBe('gemini');
+    expect(adapterFor('https://copilot.com/chat')).toBe('copilot');
+    expect(adapterFor('https://copilot.cloud.microsoft/')).toBe('copilot');
+    expect(adapterFor('https://www.perplexity.ai/')).toBe('perplexity');
+    expect(adapterFor('https://chat.deepseek.com/')).toBe('deepseek');
   });
 
   it('ignores the path and query when matching', () => {
@@ -63,6 +67,11 @@ describe('hasComposer', () => {
     document.body.innerHTML =
       '<rich-textarea><div class="ql-editor" contenteditable="true"></div></rich-textarea>';
     expect(adapter('gemini').hasComposer(document)).toBe(true);
+  });
+
+  it('finds the Perplexity message box', () => {
+    document.body.innerHTML = '<div contenteditable="true" data-lexical-editor="true"></div>';
+    expect(adapter('perplexity').hasComposer(document)).toBe(true);
   });
 
   it('is always true for the generic adapter, which accepts any field', () => {

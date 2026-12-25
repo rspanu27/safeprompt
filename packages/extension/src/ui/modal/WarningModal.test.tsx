@@ -14,7 +14,10 @@ let container: HTMLElement;
 let root: Root;
 
 interface RenderOptions {
-  redacted?: () => void;
+  redacted?: (text: string) => void;
+  allow?: (value: string) => boolean;
+  hidden?: string;
+  fileName?: string;
   original?: () => void;
   cancel?: () => void;
   notice?: string;
@@ -25,11 +28,15 @@ function render(options: RenderOptions = {}) {
   act(() => {
     root.render(
       <WarningModal
+        original={options.text ?? PASTE}
         result={scanText(options.text ?? PASTE)}
+        hidden={options.hidden === undefined ? null : scanText(options.hidden)}
         onPasteRedacted={options.redacted ?? (() => undefined)}
         onPasteOriginal={options.original ?? (() => undefined)}
         onCancel={options.cancel ?? (() => undefined)}
         {...(options.notice === undefined ? {} : { notice: options.notice })}
+        {...(options.allow === undefined ? {} : { onAllow: options.allow })}
+        {...(options.fileName === undefined ? {} : { fileName: options.fileName })}
       />,
     );
   });
@@ -231,7 +238,7 @@ describe('WarningModal', () => {
 
   it('shows one row for a connection string, not one per part', () => {
     render();
-    const rows = container.querySelectorAll('li');
+    const rows = container.querySelectorAll('.findings > li');
 
     expect(rows).toHaveLength(1);
     expect(rows[0]?.textContent).toContain('Database connection string');
@@ -242,7 +249,7 @@ describe('WarningModal', () => {
     expect(document.activeElement?.textContent).toBe('Paste redacted');
 
     tab();
-    expect(document.activeElement?.textContent).toBe('Cancel');
+    expect(document.activeElement).toBe(container.querySelector('.panel input'));
   });
 
   it('wraps Shift+Tab from first to last', () => {
@@ -253,12 +260,17 @@ describe('WarningModal', () => {
     expect(document.activeElement?.textContent).toBe('Paste redacted');
   });
 
-  it('moves through the buttons in order', () => {
+  it('reaches every control before coming back to where it started', () => {
     render();
-    tab();
-    tab();
+    const controls = container.querySelectorAll('.panel button, .panel input').length;
+    const seen = new Set<Element | null>();
+    for (let i = 0; i < controls; i += 1) {
+      tab();
+      seen.add(document.activeElement);
+    }
 
-    expect(document.activeElement?.textContent).toBe('Paste original');
+    expect(seen.size).toBe(controls);
+    expect(document.activeElement?.textContent).toBe('Paste redacted');
   });
 
   it('shows a notice when one is given, announced to assistive tech', () => {
@@ -276,5 +288,90 @@ describe('WarningModal', () => {
   it('ships its own styles so it does not depend on the page', () => {
     render();
     expect(container.querySelector('style')?.textContent).toContain('.panel');
+  });
+
+  describe('choosing what to redact', () => {
+    const TWO = 'ask dana@acme.io about 10.0.4.17 and lee@acme.io';
+
+    const box = (label: string): HTMLInputElement | null | undefined =>
+      [...container.querySelectorAll('.value')]
+        .find((v) => v.textContent.includes(label))
+        ?.querySelector('input');
+
+    const toggle = (label: string): void => {
+      act(() => box(label)?.click());
+    };
+
+    it('leaves an unticked value in, and keeps the other placeholders the same', () => {
+      const redacted = vi.fn();
+      render({ text: TWO, redacted });
+
+      toggle('da••••••io');
+      expect(container.querySelector('pre')?.textContent).toBe(
+        'ask dana@acme.io about [IP_1] and [EMAIL_2]',
+      );
+
+      act(() => buttonLabelled('Paste redacted')?.click());
+      expect(redacted).toHaveBeenCalledWith('ask dana@acme.io about [IP_1] and [EMAIL_2]');
+    });
+
+    it('redacts it again when ticked', () => {
+      render({ text: TWO });
+      toggle('da••••••io');
+      toggle('da••••••io');
+
+      expect(container.querySelector('pre')?.textContent).not.toContain('dana@acme.io');
+    });
+
+    it('never shows a whole secret until the user chooses to send it', () => {
+      render();
+      expect(container.textContent).not.toContain('Hq7Kd0Lm2Pn9');
+    });
+
+    it('offers to always allow an address, once it is unticked', () => {
+      const allow = vi.fn(() => true);
+      render({ text: TWO, allow });
+      expect(buttonLabelled('Always allow')).toBeUndefined();
+
+      toggle('10••••••17');
+      act(() => buttonLabelled('Always allow')?.click());
+
+      expect(allow).toHaveBeenCalledWith('10.0.4.17');
+      expect(container.textContent).toContain('Always allowed');
+    });
+
+    it('does not offer that for a secret, which would then be stored', () => {
+      render({ text: 'password=Hq7Kd0Lm2Pn9', allow: () => true });
+      toggle('Hq••••••n9');
+
+      expect(container.querySelector('pre')?.textContent).toContain('Hq7Kd0Lm2Pn9');
+      expect(buttonLabelled('Always allow')).toBeUndefined();
+    });
+
+    it('folds a long list away until asked', () => {
+      render({ text: Array.from({ length: 8 }, (_, i) => `u${i}@acme.io`).join(' ') });
+      expect(container.querySelectorAll('.value')).toHaveLength(5);
+
+      act(() => buttonLabelled('Show 3 more')?.click());
+      expect(container.querySelectorAll('.value')).toHaveLength(8);
+    });
+  });
+
+  it('explains a paste held only for its link addresses', () => {
+    render({ text: 'see the dashboard', hidden: 'https://acme.io?access_token=Zk3Rw8Tn5Yb2Hc7J' });
+
+    expect(container.textContent).toContain('High risk');
+    expect(container.textContent).toContain('sensitive addresses');
+    expect(container.textContent).not.toContain('Zk3Rw8Tn5Yb2Hc7J');
+    expect(container.textContent).not.toContain('What was found');
+  });
+
+  it('talks about attaching when it is a file', () => {
+    render({ fileName: 'prod.env' });
+
+    expect(container.textContent).toContain('SafePrompt held this file');
+    expect(container.textContent).toContain('prod.env');
+    expect(buttonLabelled('Attach redacted')).toBeDefined();
+    expect(buttonLabelled('Attach original')).toBeDefined();
   });
 });
