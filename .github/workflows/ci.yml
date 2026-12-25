@@ -59,3 +59,26 @@ jobs:
       - name: Benchmark
         if: ${{ !cancelled() }}
         run: pnpm bench
+
+  # The built extension in real Chromium, against the editor libraries the sites
+  # use. Requests to the sites are answered by the tests, so nothing leaves the
+  # runner.
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm --filter @safeprompt/extension exec playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: pnpm e2e
